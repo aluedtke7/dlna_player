@@ -59,6 +59,12 @@ flatpak/.flatpak-builder/
 flatpak/build/
 flatpak/build-dir/
 flatpak/repo/
+
+# AppImage
+appimage/AppDir/
+appimage/tools/
+appimage/resources/
+appimage/*.AppImage
 /lib/src/generated/i18n/*.dart
 /untranslated-messages.json
 /android/build/reports/problems/problems-report.html
