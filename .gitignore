@@ -60,3 +60,5 @@ flatpak/build/
 flatpak/build-dir/
 flatpak/repo/
 /lib/src/generated/i18n/*.dart
+/untranslated-messages.json
+/android/build/reports/problems/problems-report.html
