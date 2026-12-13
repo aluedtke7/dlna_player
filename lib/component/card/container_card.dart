@@ -8,10 +8,13 @@ import 'package:dlna_player/model/raw_content.dart';
 
 /// Row tile for artists, genres, folders and playlists.
 class ContainerCard extends StatelessWidget {
-  const ContainerCard({super.key, required this.container, required this.disabled});
+  const ContainerCard({super.key, required this.container, required this.disabled, this.highlighted = false});
 
   final RawContent container;
   final bool disabled;
+
+  /// True for the current search hit.
+  final bool highlighted;
 
   /// Folders are server categories (e.g. Jellyfin's "Alben", "Künstler"), whose
   /// cover is the same collection image for all of them, so they get an icon.
@@ -38,6 +41,7 @@ class ContainerCard extends StatelessWidget {
     return Opacity(
       opacity: disabled ? 0.5 : 1,
       child: StyledTile(
+        highlighted: highlighted,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           children: [

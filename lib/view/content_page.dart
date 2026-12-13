@@ -11,6 +11,7 @@ import 'package:dlna_player/component/app_scaffold.dart';
 import 'package:dlna_player/component/player_widget.dart';
 import 'package:dlna_player/component/dialog.dart';
 import 'package:dlna_player/component/find_bar.dart';
+import 'package:dlna_player/component/tile_style.dart';
 import 'package:dlna_player/component/snackbar.dart';
 import 'package:dlna_player/model/content_arguments.dart';
 import 'package:dlna_player/model/content_class.dart';
@@ -20,6 +21,7 @@ import 'package:dlna_player/model/raw_content.dart';
 import 'package:dlna_player/provider/player_provider.dart';
 import 'package:dlna_player/provider/prefs_provider.dart';
 import 'package:dlna_player/service/dlna_service.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +44,21 @@ class OpenSearchIntent extends Intent {
 
 class ClearSearchIntent extends Intent {
   const ClearSearchIntent();
+}
+
+/// Clears the filter, but leaves the key to the find bar while it has the focus,
+/// so Cmd+Backspace keeps editing its text on macOS.
+class ClearSearchAction extends Action<ClearSearchIntent> {
+  ClearSearchAction({required this.onClear, required this.findFocus});
+
+  final VoidCallback onClear;
+  final FocusNode findFocus;
+
+  @override
+  bool isEnabled(ClearSearchIntent intent) => !findFocus.hasFocus;
+
+  @override
+  void invoke(ClearSearchIntent intent) => onClear();
 }
 
 class OpenFindIntent extends Intent {
@@ -77,6 +94,9 @@ class _ContentPageState extends ConsumerState<ContentPage> {
   final pageFocus = FocusNode();
   FocusNode? focusBeforeFind;
   var isAlbumGrid = false;
+
+  /// How far the tinted panel of an album hit reaches into the grid spacing.
+  static const albumHitOverhang = 6.0;
   var gridMainAxisExtent = 0.0;
 
   @override
@@ -195,8 +215,11 @@ class _ContentPageState extends ConsumerState<ContentPage> {
     final delegate = gridDelegate(wide);
     final crossAxisExtent = gridWidth - 2 * gridPadding(wide);
     final position = scrollController.position;
+    // In the album grid the tinted panel of a hit reaches beyond the tile, the top padding makes room for it
+    // in the first row. So the panel starts at the plain row offset and is two overhangs higher than the row.
+    final overhang = isAlbumGrid ? albumHitOverhang : 0.0;
     final rowTop = gridRowOffset(delegate, index, crossAxisExtent);
-    final rowBottom = rowTop + gridRowExtent(delegate, crossAxisExtent);
+    final rowBottom = rowTop + gridRowExtent(delegate, crossAxisExtent) + 2 * overhang;
     if (rowTop >= position.pixels && rowBottom <= position.pixels + position.viewportDimension) return;
     final target = rowTop.clamp(0.0, position.maxScrollExtent);
     // The lazy grid can't build fast enough for long animated jumps.
@@ -271,7 +294,8 @@ class _ContentPageState extends ConsumerState<ContentPage> {
         selItems = argument.content;
         mainAxisExtend = 76;
     }
-    isAlbumGrid = type == ContentClass.album;
+    // Only lists of albums only get the cover grid, other tiles don't fit into its tall cells.
+    isAlbumGrid = type == ContentClass.album && argument.content.every((el) => el.classType == ContentClass.album);
     gridMainAxisExtent = mainAxisExtend;
     findHits = findActive ? findMatches(selItems, findTerm) : const [];
     if (findPos >= findHits.length || (findPos < 0 && findHits.isNotEmpty)) {
@@ -308,16 +332,27 @@ class _ContentPageState extends ConsumerState<ContentPage> {
       }
     }
 
+    // On macOS the shortcuts use Cmd like the other Mac apps.
+    final isMac = defaultTargetPlatform == TargetPlatform.macOS;
+    final shortcutModifier = isMac ? LogicalKeyboardKey.meta : LogicalKeyboardKey.control;
+    final findTooltip = isMac ? i18n(context).com_cmd_s : i18n(context).com_ctrl_s;
+    final filterTooltip = isMac ? i18n(context).com_cmd_f : i18n(context).com_f3;
+    final clearTooltip = isMac ? i18n(context).com_cmd_backspace : i18n(context).com_ctrl_x;
+
     return Shortcuts(
       shortcuts: <ShortcutActivator, Intent>{
-        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyF): const OpenSearchIntent(),
-        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyX): const ClearSearchIntent(),
-        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyG): const OpenFindIntent(),
+        LogicalKeySet(shortcutModifier, LogicalKeyboardKey.keyF): const OpenSearchIntent(),
+        isMac
+            ? LogicalKeySet(LogicalKeyboardKey.meta, LogicalKeyboardKey.backspace)
+            : LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyX): const ClearSearchIntent(),
+        LogicalKeySet(shortcutModifier, LogicalKeyboardKey.keyS): const OpenFindIntent(),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
           OpenSearchIntent: CallbackAction<OpenSearchIntent>(onInvoke: (intent) => openSearchDialog()),
-          ClearSearchIntent: CallbackAction<ClearSearchIntent>(onInvoke: (intent) => clearSearch()),
+          ClearSearchIntent: isMac
+              ? ClearSearchAction(onClear: clearSearch, findFocus: findFocus)
+              : CallbackAction<ClearSearchIntent>(onInvoke: (intent) => clearSearch()),
           OpenFindIntent: CallbackAction<OpenFindIntent>(onInvoke: (intent) => openFind()),
         },
         child: Focus(
@@ -328,7 +363,7 @@ class _ContentPageState extends ConsumerState<ContentPage> {
             actions: [
                 if (mq.size.width >= landscapeWidth) ...[
                   Tooltip(
-                    message: i18n(context).com_ctrl_g,
+                    message: findTooltip,
                     child: OutlinedButton.icon(
                       onPressed: openFind,
                       icon: const Icon(Icons.search),
@@ -337,7 +372,7 @@ class _ContentPageState extends ConsumerState<ContentPage> {
                   ),
                   const SizedBox(width: 8),
                   Tooltip(
-                    message: i18n(context).com_f3,
+                    message: filterTooltip,
                     child: OutlinedButton.icon(
                       onPressed: openSearchDialog,
                       icon: const Icon(Icons.filter_list),
@@ -345,13 +380,13 @@ class _ContentPageState extends ConsumerState<ContentPage> {
                     ),
                   ),
                 ] else ...[
-                  IconButton(onPressed: openFind, icon: const Icon(Icons.search), tooltip: i18n(context).com_ctrl_g),
-                  IconButton(onPressed: openSearchDialog, icon: const Icon(Icons.filter_list), tooltip: i18n(context).com_f3),
+                  IconButton(onPressed: openFind, icon: const Icon(Icons.search), tooltip: findTooltip),
+                  IconButton(onPressed: openSearchDialog, icon: const Icon(Icons.filter_list), tooltip: filterTooltip),
                 ],
                 IconButton(
                   onPressed: searchTerm.isEmpty ? null : clearSearch,
                   icon: const Icon(Icons.filter_list_off),
-                  tooltip: i18n(context).com_ctrl_x,
+                  tooltip: clearTooltip,
                 ),
                 PopupMenuButton(
                   itemBuilder: (BuildContext context) {
@@ -542,13 +577,15 @@ class _ContentPageState extends ConsumerState<ContentPage> {
         final trackRef = ref.watch(trackProvider);
         return GridView.builder(
           controller: scrollController,
-          padding: EdgeInsets.fromLTRB(gridPadding(wide), 0, gridPadding(wide), 16),
+          padding: EdgeInsets.fromLTRB(gridPadding(wide), isAlbumGrid ? albumHitOverhang : 0, gridPadding(wide), 16),
           gridDelegate: gridDelegate(wide),
           itemBuilder: (ctx, idx) {
             final staggerIdx = idx.clamp(0, 14);
             final totalDur = 360 + staggerIdx * 35;
             final startRatio = (staggerIdx * 35) / totalDur;
             final isFindHit = findPos >= 0 && findPos < findHits.length && findHits[findPos] == idx;
+            // Albums get a cover tile only in the album grid, the rows of other grids are too low for it.
+            final isAlbum = isAlbumGrid && selItems[idx].classType == ContentClass.album;
             Future<void> handleTap() => openOrPlay(selItems, idx, argument, typeName);
             return TweenAnimationBuilder<double>(
               tween: Tween(begin: 0.0, end: 1.0),
@@ -560,31 +597,43 @@ class _ContentPageState extends ConsumerState<ContentPage> {
               ),
               child: GestureDetector(
                 onTap: handleTap,
-                child: Container(
-                  foregroundDecoration: isFindHit
-                      ? BoxDecoration(
-                          border: Border.all(color: Theme.of(context).colorScheme.primary, width: 2.5),
-                          borderRadius: BorderRadius.circular(18),
-                        )
-                      : null,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
-                    // Fill the grid cell so all tiles get the same size.
-                    layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, if (current != null) current]),
-                    child:
-                        searching && searchIdx == idx
-                            ? ProgressCard(title: selItems[idx].title)
-                            : selItems[idx].classType == ContentClass.album
-                            ? AlbumCard(
-                                container: selItems[idx],
-                                disabled: searching,
-                                isPlaying: trackRef.album.isNotEmpty && trackRef.album == selItems[idx].title,
-                              )
-                            : selItems[idx].classType == ContentClass.track
-                            ? TrackCard(track: selItems[idx], disabled: searching, onTap: handleTap)
-                            : ContainerCard(container: selItems[idx], disabled: searching),
-                  ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Tinted panel behind the album hit, reaching into the grid spacing so the tile keeps its size.
+                    if (isFindHit && isAlbum)
+                      Positioned(
+                        left: -albumHitOverhang,
+                        top: -albumHitOverhang,
+                        right: -albumHitOverhang,
+                        bottom: -albumHitOverhang,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: TileStyle.highlight(Theme.of(context).colorScheme),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                      ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                      // Fill the grid cell so all tiles get the same size.
+                      layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, if (current != null) current]),
+                      child:
+                          searching && searchIdx == idx
+                              ? ProgressCard(title: selItems[idx].title)
+                              : isAlbum
+                              ? AlbumCard(
+                                  container: selItems[idx],
+                                  disabled: searching,
+                                  isPlaying: trackRef.album.isNotEmpty && trackRef.album == selItems[idx].title,
+                                )
+                              : selItems[idx].classType == ContentClass.track
+                              ? TrackCard(track: selItems[idx], disabled: searching, onTap: handleTap, highlighted: isFindHit)
+                              : ContainerCard(container: selItems[idx], disabled: searching, highlighted: isFindHit),
+                    ),
+                  ],
                 ),
               ),
             );

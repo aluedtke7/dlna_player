@@ -115,7 +115,10 @@
     }
   },
   "content_filter": "Filter",
-  "com_ctrl_g": "Ctrl + G\nSearch in list",
+  "com_ctrl_s": "Ctrl + S\nSearch in list",
+  "com_cmd_s": "Cmd + S\nSearch in list",
+  "com_cmd_f": "Cmd + F\nFilter the list",
+  "com_cmd_backspace": "Cmd + Backspace\nClear search term",
   "content_find_none": "No matches",
   "content_find_next": "Next match (↓)",
   "content_find_previous": "Previous match (↑)",

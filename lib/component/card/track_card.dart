@@ -19,11 +19,14 @@ String formatTrackDuration(String raw) {
 }
 
 class TrackCard extends ConsumerWidget {
-  const TrackCard({super.key, required this.track, required this.disabled, this.onTap});
+  const TrackCard({super.key, required this.track, required this.disabled, this.onTap, this.highlighted = false});
 
   final RawContent track;
   final bool disabled;
   final VoidCallback? onTap;
+
+  /// True for the current search hit.
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -39,7 +42,7 @@ class TrackCard extends ConsumerWidget {
     return Opacity(
       opacity: disabled ? 0.5 : 1,
       child: Material(
-        color: isTrackActive ? TileStyle.accentSoft(cs) : Colors.transparent,
+        color: highlighted ? TileStyle.highlight(cs) : (isTrackActive ? TileStyle.accentSoft(cs) : Colors.transparent),
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),

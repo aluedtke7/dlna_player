@@ -2,6 +2,7 @@ import 'package:dlna_player/component/card/album_card.dart';
 import 'package:dlna_player/component/card/container_card.dart';
 import 'package:dlna_player/component/card/track_card.dart';
 import 'package:dlna_player/component/player_widget.dart';
+import 'package:dlna_player/component/tile_style.dart';
 import 'package:dlna_player/model/content_arguments.dart';
 import 'package:dlna_player/model/content_class.dart';
 import 'package:dlna_player/model/raw_content.dart';
@@ -47,6 +48,69 @@ void main() {
     await disposePlayerWidget(tester);
   });
 
+  testWidgets('albums in a list of other containers are shown as rows', (tester) async {
+    final mixed = [
+      RawContent(id: 'f1', title: 'Alle Titel', classType: ContentClass.folder),
+      RawContent(id: 'a1', title: 'Suite bergamasque', artist: 'Claude Debussy', numTracks: 4, classType: ContentClass.album),
+    ];
+    await pumpPage(tester, const ContentPage(), size: const Size(390, 844), arguments: ContentArguments('Music', mixed));
+
+    expect(find.byType(AlbumCard), findsNothing);
+    expect(find.byType(ContainerCard), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+
+    await disposePlayerWidget(tester);
+  });
+
+  testWidgets('other tiles in a list starting with an album are shown as rows', (tester) async {
+    final mixed = [
+      RawContent(id: 'a1', title: 'Suite bergamasque', artist: 'Claude Debussy', numTracks: 4, classType: ContentClass.album),
+      RawContent(id: 'f1', title: 'Alle Titel', classType: ContentClass.folder),
+    ];
+    await pumpPage(tester, const ContentPage(), size: const Size(390, 844), arguments: ContentArguments('Music', mixed));
+
+    expect(find.byType(AlbumCard), findsNothing);
+    final sizes = find.byType(ContainerCard).evaluate().map((e) => tester.getSize(find.byWidget(e.widget))).toSet();
+    expect(sizes, hasLength(1));
+    expect(sizes.single.height, lessThan(100));
+
+    await disposePlayerWidget(tester);
+  });
+
+  testWidgets('an album hit gets a tinted panel that is scrolled fully into view', (tester) async {
+    final albums = [
+      for (var i = 0; i < 40; i++) RawContent(id: 'a$i', title: 'Album $i', artist: 'Artist', classType: ContentClass.album),
+    ];
+    albums[2].title = 'Nocturnes';
+    await pumpPage(tester, const ContentPage(), size: const Size(390, 844), arguments: ContentArguments('Music', albums));
+    final highlight = TileStyle.highlight(Theme.of(tester.element(find.byType(ContentPage))).colorScheme);
+    final panel = find.byWidgetPredicate((w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == highlight);
+    expect(panel, findsNothing);
+
+    // The tile of the hit is fully visible, only the bottom of its panel is not.
+    final grid = tester.getRect(find.byType(GridView));
+    final tile = tester.getRect(find.ancestor(of: find.text('Nocturnes'), matching: find.byType(AlbumCard)));
+    final controller = tester.widget<GridView>(find.byType(GridView)).controller!;
+    controller.jumpTo(controller.offset + tile.bottom - grid.bottom + 3);
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Strg + S\nSucht in der angezeigten Liste'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'noct');
+    await tester.pump(const Duration(milliseconds: 760));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+
+    expect(panel, findsOneWidget);
+    final rect = tester.getRect(panel);
+    expect(rect.contains(tester.getCenter(find.text('Nocturnes'))), isTrue);
+    final visible = tester.getRect(find.byType(GridView));
+    expect(rect.top, greaterThanOrEqualTo(visible.top));
+    expect(rect.bottom, lessThanOrEqualTo(visible.bottom));
+
+    await tester.pump(const Duration(seconds: 1));
+    await disposePlayerWidget(tester);
+  });
+
   testWidgets('container tiles all get the same size', (tester) async {
     final folders = [
       RawContent(id: 'f1', title: 'Album', classType: ContentClass.folder),
@@ -70,7 +134,7 @@ void main() {
     await pumpPage(tester, const ContentPage(), size: const Size(390, 844), arguments: ContentArguments('Music', tracks));
     expect(find.text('Nocturne'), findsNothing);
 
-    await tester.tap(find.byTooltip('Strg + G\nSucht in der angezeigten Liste'));
+    await tester.tap(find.byTooltip('Strg + S\nSucht in der angezeigten Liste'));
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'noct');
     // Searching waits 750 ms after the last key stroke.
@@ -81,11 +145,14 @@ void main() {
 
     expect(find.text('1 / 2'), findsOneWidget);
     expect(find.text('Nocturne'), findsOneWidget);
+    bool highlighted(String title) => tester.widget<TrackCard>(find.ancestor(of: find.text(title), matching: find.byType(TrackCard))).highlighted;
+    expect(highlighted('Nocturne'), isTrue);
 
     await tester.tap(find.byTooltip('Nächster Treffer (↓)'));
     await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
     expect(find.text('2 / 2'), findsOneWidget);
     expect(find.text('Nocturne (live)'), findsOneWidget);
+    expect(highlighted('Nocturne (live)'), isTrue);
 
     await tester.tap(find.byTooltip('Vorheriger Treffer (↑)'));
     await tester.pump();
@@ -101,38 +168,38 @@ void main() {
     await disposePlayerWidget(tester);
   });
 
-  testWidgets('Ctrl+G still opens the search after it was closed with Escape', (tester) async {
+  testWidgets('Ctrl+S still opens the search after it was closed with Escape', (tester) async {
     final tracks = [RawContent(id: 't0', title: 'Track 0', artist: 'Artist', classType: ContentClass.track)];
     await pumpPage(tester, const ContentPage(), size: wide, arguments: ContentArguments('Music', tracks));
 
-    Future<void> pressCtrlG() async {
+    Future<void> pressCtrlS() async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
     }
 
-    await pressCtrlG();
+    await pressCtrlS();
     expect(find.byType(TextField), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(find.byType(TextField), findsNothing);
 
-    await pressCtrlG();
+    await pressCtrlS();
     expect(find.byType(TextField), findsOneWidget);
 
     await disposePlayerWidget(tester);
   });
 
-  testWidgets('Ctrl+G still opens the search after Escape, when nothing had the focus before', (tester) async {
+  testWidgets('Ctrl+S still opens the search after Escape, when nothing had the focus before', (tester) async {
     final tracks = [RawContent(id: 't0', title: 'Track 0', artist: 'Artist', classType: ContentClass.track)];
     await pumpPage(tester, const ContentPage(), size: wide, arguments: ContentArguments('Music', tracks));
     // E.g. after a click, the focus rests on the route's scope above the page's shortcuts.
     FocusManager.instance.primaryFocus!.unfocus();
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Strg + G\nSucht in der angezeigten Liste'));
+    await tester.tap(find.byTooltip('Strg + S\nSucht in der angezeigten Liste'));
     await tester.pump();
     expect(find.byType(TextField), findsOneWidget);
 
@@ -141,7 +208,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
     expect(find.byType(TextField), findsOneWidget);
@@ -149,13 +216,59 @@ void main() {
     await disposePlayerWidget(tester);
   });
 
+  testWidgets('macOS uses Cmd+S for the search, Cmd+F for the filter and Cmd+Backspace to clear it', (tester) async {
+    final tracks = [RawContent(id: 't0', title: 'Track 0', artist: 'Artist', classType: ContentClass.track)];
+    await pumpPage(tester, const ContentPage(), size: wide, arguments: ContentArguments('Music', tracks));
+
+    Future<void> press(LogicalKeyboardKey modifier, LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pump();
+    }
+
+    expect(find.byTooltip('Cmd + S\nSucht in der angezeigten Liste'), findsOneWidget);
+    expect(find.byTooltip('Cmd + F\nFiltert die angezeigte Liste'), findsOneWidget);
+
+    await press(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyS);
+    expect(find.byType(TextField), findsNothing);
+    await press(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.keyS);
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await press(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.keyF);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'track');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    expect(find.text('track'), findsOneWidget);
+    expect(find.byTooltip('Cmd + Backspace\nLöscht den Suchbegriff'), findsOneWidget);
+
+    await press(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyX);
+    expect(find.text('track'), findsOneWidget);
+    await press(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.backspace);
+    expect(find.text('track'), findsNothing);
+
+    // In the find bar Cmd+Backspace edits the text as usual on the Mac.
+    await press(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.keyS);
+    await tester.enterText(find.byType(TextField), 'abc');
+    await press(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.backspace);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+
+    await disposePlayerWidget(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('the player gets the focus back after Escape, so the arrow keys reach it', (tester) async {
     final tracks = [RawContent(id: 't0', title: 'Track 0', artist: 'Artist', classType: ContentClass.track)];
     await pumpPage(tester, const ContentPage(), size: wide, arguments: ContentArguments('Music', tracks));
     FocusManager.instance.primaryFocus!.unfocus();
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Strg + G\nSucht in der angezeigten Liste'));
+    await tester.tap(find.byTooltip('Strg + S\nSucht in der angezeigten Liste'));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
@@ -179,7 +292,7 @@ void main() {
     ];
     await pumpPage(tester, const ContentPage(), size: const Size(390, 844), arguments: ContentArguments('Music', tracks));
 
-    await tester.tap(find.byTooltip('Strg + G\nSucht in der angezeigten Liste'));
+    await tester.tap(find.byTooltip('Strg + S\nSucht in der angezeigten Liste'));
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'noct');
     await tester.testTextInput.receiveAction(TextInputAction.search);

@@ -69,6 +69,12 @@ void main() {
       expect(TileStyle.accentSoft(light).a, closeTo(0.10, 0.01));
       expect(TileStyle.accentSoft(dark).a, closeTo(0.16, 0.01));
     });
+
+    test('highlighted tiles use the highlight background', () {
+      final cs = ColorScheme.fromSeed(seedColor: Colors.green);
+      expect(TileStyle.decoration(cs).color, TileStyle.background(cs));
+      expect(TileStyle.decoration(cs, highlighted: true).color, TileStyle.highlight(cs));
+    });
   });
 
   testWidgets('DeviceCard shows name and origin and reacts to taps', (tester) async {
@@ -109,5 +115,14 @@ void main() {
 
     expect(find.byIcon(Icons.album_outlined), findsOneWidget);
     expect(find.byType(Image), findsNothing);
+  });
+
+  testWidgets('ContainerCard passes the search hit highlight to its tile', (tester) async {
+    final artist = RawContent(title: 'Erik Satie', classType: ContentClass.artist);
+    await tester.pumpWidget(_app(ContainerCard(container: artist, disabled: false)));
+    expect(tester.widget<StyledTile>(find.byType(StyledTile)).highlighted, isFalse);
+
+    await tester.pumpWidget(_app(ContainerCard(container: artist, disabled: false, highlighted: true)));
+    expect(tester.widget<StyledTile>(find.byType(StyledTile)).highlighted, isTrue);
   });
 }
